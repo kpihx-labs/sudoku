@@ -1,136 +1,325 @@
 use crate::{
     cli::Options,
-    game::Game,
+    engine::random_seed,
+    game::{Game, Highlight},
     scores::{Scores, format_time},
 };
 use crossterm::{
-    cursor::{Hide, MoveTo, Show},
+    cursor::{Hide, Show},
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseButton, MouseEventKind,
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        MouseButton, MouseEventKind,
     },
-    execute, queue,
-    style::{
-        Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
-    },
-    terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use ratatui::{
+    Terminal,
+    backend::CrosstermBackend,
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::Line,
+    widgets::{Block, Borders, Paragraph, Widget, Wrap},
 };
 use std::{
-    io::{Stdout, Write, stdout},
+    io::{self, stdout},
     time::Duration,
 };
 
 pub struct App {
     game: Game,
     scores: Scores,
-    modal: Modal,
-    recorded: bool,
-    geometry: Geometry,
+    panel: Panel,
+    palette: Palette,
+    geometry: Option<Geometry>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Modal {
-    None,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Play,
     Help,
     Scores,
+    Hint,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct Geometry {
-    cell_width: u16,
-    cell_height: u16,
-    x: u16,
-    y: u16,
+#[derive(Clone, Copy)]
+struct Palette {
+    base: Color,
+    board: Color,
+    tint: Color,
+    same: Color,
+    active: Color,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    line: Color,
+    strong: Color,
+    alert: Color,
+    error_bg: Color,
+    logic_bg: Color,
+}
+
+const fn rgb(value: u32) -> Color {
+    Color::Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+}
+
+impl Palette {
+    fn new(light: bool) -> Self {
+        if light {
+            Self {
+                base: rgb(0xf1f0eb),
+                board: rgb(0xfdfcf8),
+                tint: rgb(0xe4eeed),
+                same: rgb(0xc0dfdd),
+                active: rgb(0x9dcecb),
+                ink: rgb(0x182b31),
+                muted: rgb(0x516568),
+                accent: rgb(0x135e60),
+                line: rgb(0xb9c7c7),
+                strong: rgb(0x46656b),
+                alert: rgb(0x952b3c),
+                error_bg: rgb(0xf9d9db),
+                logic_bg: rgb(0xf8e2a8),
+            }
+        } else {
+            Self {
+                base: rgb(0x101b23),
+                board: rgb(0x172732),
+                tint: rgb(0x1d343f),
+                same: rgb(0x28505b),
+                active: rgb(0x356971),
+                ink: rgb(0xe8f1f0),
+                muted: rgb(0x9eb5be),
+                accent: rgb(0x93e2d9),
+                line: rgb(0x304854),
+                strong: rgb(0x72919d),
+                alert: rgb(0xffa5aa),
+                error_bg: rgb(0x572f3b),
+                logic_bg: rgb(0x594a29),
+            }
+        }
+    }
+
+    fn ink(self) -> Style {
+        Style::default().fg(self.ink).bg(self.base)
+    }
+    fn muted(self) -> Style {
+        self.ink().fg(self.muted)
+    }
+    fn accent(self) -> Style {
+        self.ink().fg(self.accent).add_modifier(Modifier::BOLD)
+    }
 }
 
 struct TerminalGuard;
 
 impl TerminalGuard {
-    fn enter(stdout: &mut Stdout) -> std::io::Result<Self> {
+    fn enter() -> io::Result<Self> {
         terminal::enable_raw_mode()?;
-        execute!(stdout, EnterAlternateScreen, EnableMouseCapture, Hide)?;
-        Ok(Self)
+        let guard = Self;
+        execute!(stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)?;
+        Ok(guard)
     }
 }
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let mut stdout = stdout();
-        let _ = execute!(
-            stdout,
-            Show,
-            DisableMouseCapture,
-            LeaveAlternateScreen,
-            ResetColor
-        );
+        let _ = execute!(stdout(), Show, DisableMouseCapture, LeaveAlternateScreen);
         let _ = terminal::disable_raw_mode();
     }
 }
 
-impl App {
-    pub fn new(options: Options) -> std::io::Result<Self> {
-        Ok(Self {
-            game: Game::new(options.difficulty, options.seed),
-            scores: Scores::load(),
-            modal: Modal::None,
-            recorded: false,
-            geometry: Geometry::default(),
+#[derive(Clone, Copy)]
+struct Geometry {
+    board: Rect,
+    aside: Rect,
+    width: u16,
+    height: u16,
+    thin: bool,
+}
+
+impl Geometry {
+    fn fit(area: Rect) -> Option<Self> {
+        let wide = area.width >= 92 && area.height >= 31;
+        let aside_width = if wide { 31 } else { 0 };
+        let available = area.width.saturating_sub(aside_width);
+        let (width, height, thin) = if available >= 66 && area.height >= 45 {
+            (6, 3, true)
+        } else if available >= 58 && area.height >= 39 {
+            (6, 3, false)
+        } else if available >= 43 && area.height >= 31 {
+            (4, 2, false)
+        } else if available >= 22 && area.height >= 17 {
+            ((available.saturating_sub(4) / 9).clamp(2, 5), 1, false)
+        } else {
+            return None;
+        };
+        let lines = if thin { 10 } else { 4 };
+        let board_width = width * 9 + lines;
+        let board_height = height * 9 + lines;
+        let total_width = board_width + aside_width;
+        let x = area.width.saturating_sub(total_width) / 2;
+        let y = if wide {
+            4 + area.height.saturating_sub(board_height + 8) / 2
+        } else {
+            3
+        };
+        let board = Rect::new(x, y, board_width, board_height);
+        let aside = Rect::new(
+            board.right() + 4,
+            y,
+            aside_width.saturating_sub(4),
+            board_height,
+        );
+        Some(Self {
+            board,
+            aside,
+            width,
+            height,
+            thin,
         })
     }
 
-    pub fn run(mut self) -> std::io::Result<()> {
-        let mut stdout = stdout();
-        let _guard = TerminalGuard::enter(&mut stdout)?;
-        loop {
-            self.draw(&mut stdout)?;
-            if event::poll(Duration::from_millis(100))? && !self.handle(event::read()?) {
-                break;
-            }
-        }
-        Ok(())
+    fn cell(self, index: usize) -> Rect {
+        let (x, y) = (index as u16 % 9, index as u16 / 9);
+        let lines = |n| if self.thin { n } else { n / 3 };
+        Rect::new(
+            self.board.x + 1 + x * self.width + lines(x),
+            self.board.y + 1 + y * self.height + lines(y),
+            self.width,
+            self.height,
+        )
     }
 
-    fn handle(&mut self, event: Event) -> bool {
-        if self.modal != Modal::None {
-            if let Event::Key(key) = event {
+    fn target(self, x: u16, y: u16) -> Option<usize> {
+        (0..81).find(|&index| {
+            let cell = self.cell(index);
+            x >= cell.x && x < cell.right() && y >= cell.y && y < cell.bottom()
+        })
+    }
+
+    fn keypad(self, digit: u8) -> Rect {
+        let offset = u16::from(digit - 1);
+        Rect::new(
+            self.aside.x + offset % 3 * 9,
+            self.aside.y + 9 + offset / 3 * 2,
+            8,
+            1,
+        )
+    }
+}
+
+impl App {
+    pub fn new(options: Options) -> Result<Self, String> {
+        Ok(Self {
+            game: Game::new(
+                options.difficulty,
+                options.seed.unwrap_or_else(random_seed),
+                options.config,
+            )?,
+            scores: Scores::load(),
+            panel: Panel::Play,
+            palette: Palette::new(options.light),
+            geometry: None,
+        })
+    }
+
+    pub fn run(mut self) -> io::Result<()> {
+        let _guard = TerminalGuard::enter()?;
+        let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+        loop {
+            if self.game.won() && !self.game.recorded() {
+                match Scores::record(&self.game) {
+                    Ok(scores) => self.scores = scores,
+                    Err(error) => self.game.status = format!("Score could not be saved · {error}"),
+                }
+                self.game.mark_recorded();
+            }
+            terminal.draw(|frame| self.draw(frame.area(), frame.buffer_mut()))?;
+            let next_tick = 1000 - self.game.elapsed().as_millis() % 1000;
+            if event::poll(Duration::from_millis(next_tick as u64))? && !self.handle(event::read()?)
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    fn handle(&mut self, input: Event) -> bool {
+        match input {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    match key.code {
+                        KeyCode::Char('c') => return false,
+                        KeyCode::Char('z') if self.panel == Panel::Play => self.game.undo(),
+                        KeyCode::Char('y') if self.panel == Panel::Play => self.game.redo(),
+                        _ => {}
+                    }
+                    return true;
+                }
+                if key.code == KeyCode::Char('q') {
+                    return false;
+                }
+                if self.panel != Panel::Play {
+                    if matches!(key.code, KeyCode::Esc | KeyCode::Char('?' | 's' | 'i')) {
+                        self.panel = Panel::Play;
+                    }
+                    return true;
+                }
                 match key.code {
-                    KeyCode::Esc | KeyCode::Char('q') => self.modal = Modal::None,
-                    KeyCode::Char('?') if self.modal == Modal::Help => self.modal = Modal::None,
-                    KeyCode::Char('s') if self.modal == Modal::Scores => self.modal = Modal::None,
+                    KeyCode::Esc => return false,
+                    KeyCode::Char('?') => self.panel = Panel::Help,
+                    KeyCode::Char('s') => {
+                        self.scores = Scores::load();
+                        self.panel = Panel::Scores;
+                    }
+                    KeyCode::Char('n') => {
+                        match Game::new(
+                            self.game.difficulty(),
+                            random_seed(),
+                            self.game.config.clone(),
+                        ) {
+                            Ok(game) => self.game = game,
+                            Err(error) => self.game.status = error,
+                        }
+                    }
+                    KeyCode::Char('r') => self.game.restart(),
+                    KeyCode::Char('p' | ' ') => self.game.pencil = !self.game.pencil,
+                    KeyCode::Char('a') => self.game.auto_notes(),
+                    KeyCode::Char('u') => self.game.undo(),
+                    KeyCode::Char('y') => self.game.redo(),
+                    KeyCode::Char('i') => {
+                        self.game.hint();
+                        if self.geometry.is_some_and(|g| g.aside.width == 0) {
+                            self.panel = Panel::Hint;
+                        }
+                    }
+                    KeyCode::Char('x') | KeyCode::Backspace | KeyCode::Delete => self.game.erase(),
+                    KeyCode::Up | KeyCode::Char('k') => self.game.move_cursor(0, -1),
+                    KeyCode::Down | KeyCode::Char('j') => self.game.move_cursor(0, 1),
+                    KeyCode::Left | KeyCode::Char('h') => self.game.move_cursor(-1, 0),
+                    KeyCode::Right | KeyCode::Char('l') => self.game.move_cursor(1, 0),
+                    KeyCode::Home => self.game.move_cursor(-8, 0),
+                    KeyCode::End => self.game.move_cursor(8, 0),
+                    KeyCode::Char(value @ '1'..='9') => self.game.set(value as u8 - b'0'),
                     _ => {}
                 }
             }
-            return true;
-        }
-        match event {
-            Event::Key(key) => match key.code {
-                KeyCode::Char('q') | KeyCode::Esc => return false,
-                KeyCode::Char('?') => self.modal = Modal::Help,
-                KeyCode::Char('s') => self.modal = Modal::Scores,
-                KeyCode::Char('n') => {
-                    self.game.new_puzzle();
-                    self.recorded = false;
-                }
-                KeyCode::Char('r') => {
-                    self.game.restart();
-                    self.recorded = false;
-                }
-                KeyCode::Char('p') => self.game.pencil = !self.game.pencil,
-                KeyCode::Char('a') => self.game.auto_notes(),
-                KeyCode::Char('u') => self.game.undo(),
-                KeyCode::Char('i') => self.game.hint(),
-                KeyCode::Char('x') | KeyCode::Backspace | KeyCode::Delete => self.game.erase(),
-                KeyCode::Up | KeyCode::Char('k') => self.game.move_cursor(0, -1),
-                KeyCode::Down | KeyCode::Char('j') => self.game.move_cursor(0, 1),
-                KeyCode::Left | KeyCode::Char('h') => self.game.move_cursor(-1, 0),
-                KeyCode::Right | KeyCode::Char('l') => self.game.move_cursor(1, 0),
-                KeyCode::Char(value @ '1'..='9') => self.game.set(value as u8 - b'0'),
-                _ => {}
-            },
-            Event::Mouse(mouse) => {
-                if let Some(index) = self.mouse_cell(mouse.column, mouse.row) {
-                    self.game.cursor = index;
-                    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right)) {
-                        self.game.pencil = !self.game.pencil;
+            Event::Mouse(mouse) if self.panel == Panel::Play => {
+                if let (Some(geometry), MouseEventKind::Down(button)) = (self.geometry, mouse.kind)
+                {
+                    if let Some(index) = geometry.target(mouse.column, mouse.row) {
+                        self.game.select(index);
+                        if button == MouseButton::Right {
+                            self.game.pencil = !self.game.pencil;
+                        }
+                    } else if button == MouseButton::Left && geometry.aside.width > 0 {
+                        for value in 1..=9 {
+                            let key = geometry.keypad(value);
+                            if mouse.row == key.y && (key.x..key.right()).contains(&mouse.column) {
+                                self.game.set(value);
+                            }
+                        }
                     }
                 }
             }
@@ -139,313 +328,401 @@ impl App {
         true
     }
 
-    fn draw(&mut self, stdout: &mut Stdout) -> std::io::Result<()> {
-        if self.game.won && !self.recorded {
-            self.scores.record(
-                self.game.difficulty,
-                self.game.elapsed(),
-                self.game.mistakes,
-                self.game.hints,
-            )?;
-            self.recorded = true;
-        }
-        let (width, height) = terminal::size()?;
-        self.geometry = geometry(width, height);
-        queue!(stdout, Clear(ClearType::All))?;
-        self.draw_header(stdout, width)?;
-        self.draw_grid(stdout)?;
-        self.draw_footer(stdout, width, height)?;
-        match self.modal {
-            Modal::Help => self.draw_help(stdout, width, height)?,
-            Modal::Scores => self.draw_scores(stdout, width, height)?,
-            Modal::None if self.game.won => self.draw_win(stdout, width, height)?,
-            Modal::None => {}
-        }
-        stdout.flush()
-    }
-
-    fn draw_header(&self, stdout: &mut Stdout, width: u16) -> std::io::Result<()> {
-        let text = format!(
-            " SUDOKU  {}  time {}  mistakes {}  hints {}  {}  seed {} ",
-            self.game.difficulty.name(),
-            format_time(self.game.elapsed()),
-            self.game.mistakes,
-            self.game.hints,
-            if self.game.pencil { "PENCIL" } else { "VALUE" },
-            self.game.seed
-        );
-        queue!(
-            stdout,
-            MoveTo(0, 0),
-            SetBackgroundColor(Color::DarkBlue),
-            SetForegroundColor(Color::White),
-            Print(center(&text, width as usize)),
-            ResetColor
-        )
-    }
-
-    fn draw_grid(&self, stdout: &mut Stdout) -> std::io::Result<()> {
-        let geometry = self.geometry;
-        let selected_value = self.game.values[self.game.cursor];
-        for index in 0..81 {
-            let column = index % 9;
-            let row = index / 9;
-            let x = geometry.x + column as u16 * geometry.cell_width;
-            let y = geometry.y + row as u16 * geometry.cell_height;
-            let peer = selected_value != 0 && self.game.values[index] == selected_value;
-            let base = if (row / 3 + column / 3) % 2 == 0 {
-                Color::Black
-            } else {
-                Color::Rgb {
-                    r: 18,
-                    g: 18,
-                    b: 28,
-                }
-            };
-            let background = if index == self.game.cursor {
-                Color::DarkCyan
-            } else if peer {
-                Color::DarkBlue
-            } else {
-                base
-            };
-            for inner_y in 0..geometry.cell_height {
-                let content = self.cell_line(index, inner_y, geometry.cell_width);
-                let foreground = if self.game.conflict(index) {
-                    Color::Red
-                } else if self.game.givens[index] {
-                    Color::White
-                } else {
-                    Color::Cyan
-                };
-                queue!(
-                    stdout,
-                    MoveTo(x, y + inner_y),
-                    SetBackgroundColor(background),
-                    SetForegroundColor(foreground),
-                    SetAttribute(if self.game.givens[index] {
-                        Attribute::Bold
-                    } else {
-                        Attribute::Reset
-                    }),
-                    Print(content),
-                    ResetColor,
-                    SetAttribute(Attribute::Reset)
-                )?;
+    fn draw(&mut self, area: Rect, buffer: &mut Buffer) {
+        let p = self.palette;
+        buffer.set_style(area, p.ink());
+        self.geometry = Geometry::fit(area);
+        let Some(g) = self.geometry else {
+            put(buffer, 1, 1, "Resize to at least 22×17 · Q quit", p.muted());
+            return;
+        };
+        let x = g.board.x;
+        put(buffer, x, 0, "▦  SUDOKU", p.accent());
+        let time = format_time(self.game.elapsed());
+        let details = if area.width < 42 {
+            format!("{time}   Errors {}", self.game.mistakes)
+        } else {
+            format!(
+                "{} · {}  {time}  Errors {}",
+                self.game.config.label(),
+                self.game.difficulty().name(),
+                self.game.mistakes
+            )
+        };
+        if g.height < 3 {
+            let notes = self
+                .game
+                .cells()
+                .nth(self.game.cursor)
+                .map_or(0, |cell| cell.notes);
+            let digits: String = crate::engine::digits(notes)
+                .map(|digit| char::from(b'0' + digit))
+                .collect();
+            if !digits.is_empty() {
+                put(buffer, x, 2, &format!("Notes {digits}"), p.accent());
             }
         }
-        self.draw_box_lines(stdout)
+        let offset = if g.aside.width > 0 { x + 13 } else { x };
+        let row = u16::from(g.aside.width == 0);
+        put(buffer, offset, row, &details, p.muted());
+        self.draw_board(g, buffer);
+        let footer = g.board.bottom();
+        if self.panel != Panel::Play {
+            self.draw_panel(g, buffer);
+        } else if g.aside.width > 0 {
+            self.draw_aside(g, buffer);
+        }
+        let mode = if self.game.won() {
+            "Solved"
+        } else if self.game.pencil {
+            "Notes"
+        } else {
+            "Digits"
+        };
+        if g.aside.width > 0 {
+            put(
+                buffer,
+                x,
+                footer + 1,
+                "↑↓←→ Move   1–9 Enter   P Mode   A Candidates   U Undo   Y Redo   X Erase",
+                p.muted(),
+            );
+            put(
+                buffer,
+                x,
+                footer + 2,
+                "I Hint   S Scores   N New   R Replay   ? Help   Q Quit",
+                p.muted(),
+            );
+        } else {
+            let shortcuts = if area.width >= 47 {
+                format!("{mode} · ↑↓←→ Move  1–9 Enter  P Mode  A Notes  I Hint")
+            } else if area.width >= 32 {
+                format!("{mode} · P Mode  A Notes  I Hint")
+            } else {
+                format!("{mode} · P A I ? Q")
+            };
+            put(buffer, x, footer, &shortcuts, p.accent());
+            put(
+                buffer,
+                x,
+                footer + 1,
+                if area.width >= 47 {
+                    "U Undo  Y Redo  X Erase  S Scores  N New  R Replay  ? Help  Q Quit"
+                } else if area.width >= 32 {
+                    "U/Y Undo/Redo  X Erase  ? Help  Q"
+                } else {
+                    "U/Y Undo/Redo  X Erase"
+                },
+                p.muted(),
+            );
+            let status = if self.game.won() && self.game.status.is_empty() {
+                "Puzzle solved · N New · R Replay"
+            } else {
+                &self.game.status
+            };
+            paragraph(
+                buffer,
+                Rect::new(
+                    x,
+                    footer + 2,
+                    area.width - x,
+                    area.height.saturating_sub(footer + 2),
+                ),
+                status,
+                p.ink(),
+            );
+        }
     }
 
-    fn cell_line(&self, index: usize, inner_y: u16, width: u16) -> String {
-        let value = self.game.values[index];
-        if value != 0 {
-            let text = if inner_y == self.geometry.cell_height / 2 {
-                value.to_string()
+    fn draw_board(&self, g: Geometry, buffer: &mut Buffer) {
+        let p = self.palette;
+        let line = p.ink().bg(p.board).fg(p.line);
+        let strong = line.fg(p.strong);
+        let vertical: Vec<_> = (0..=9)
+            .filter(|n| g.thin || n % 3 == 0)
+            .map(|n| {
+                if n == 9 {
+                    g.board.right() - 1
+                } else {
+                    g.cell(n).x - 1
+                }
+            })
+            .collect();
+        let horizontal: Vec<_> = (0..=9)
+            .filter(|n| g.thin || n % 3 == 0)
+            .map(|n| {
+                if n == 9 {
+                    g.board.bottom() - 1
+                } else {
+                    g.cell(n * 9).y - 1
+                }
+            })
+            .collect();
+        for (i, &y) in horizontal.iter().enumerate() {
+            let outer = i == 0 || i + 1 == horizontal.len();
+            let major = !g.thin || i % 3 == 0;
+            let (glyph, style) = if major {
+                ("━", strong)
             } else {
-                String::new()
+                ("─", line)
             };
-            return center(&text, width as usize);
+            for x in g.board.x..g.board.right() {
+                put(buffer, x, y, glyph, style);
+            }
+            for (j, &x) in vertical.iter().enumerate() {
+                let edge = if j == 0 {
+                    -1
+                } else if j + 1 == vertical.len() {
+                    1
+                } else {
+                    0
+                };
+                let major_column = !g.thin || j % 3 == 0;
+                let glyph = match (i, outer, edge, major, major_column) {
+                    (0, _, -1, _, _) => "┏",
+                    (0, _, 1, _, _) => "┓",
+                    (0, _, _, _, true) => "┳",
+                    (0, _, _, _, false) => "┯",
+                    (_, true, -1, _, _) => "┗",
+                    (_, true, 1, _, _) => "┛",
+                    (_, true, _, _, true) => "┻",
+                    (_, true, _, _, false) => "┷",
+                    (_, _, -1, true, _) => "┣",
+                    (_, _, 1, true, _) => "┫",
+                    (_, _, -1, false, _) => "┠",
+                    (_, _, 1, false, _) => "┨",
+                    (_, _, _, true, true) => "╋",
+                    (_, _, _, true, false) => "┿",
+                    (_, _, _, false, true) => "╂",
+                    _ => "┼",
+                };
+                put(buffer, x, y, glyph, style);
+            }
         }
-        if self.geometry.cell_height >= 3 && self.game.notes[index] != 0 {
-            let start = inner_y as u8 * 3 + 1;
-            let text: String = (start..start + 3)
-                .map(|candidate| {
-                    if self.game.notes[index] & (1 << candidate) != 0 {
-                        char::from(b'0' + candidate)
-                    } else {
-                        ' '
+        for (j, &x) in vertical.iter().enumerate() {
+            let (glyph, style) = if !g.thin || j % 3 == 0 {
+                ("┃", strong)
+            } else {
+                ("│", line)
+            };
+            for y in g.board.y..g.board.bottom() {
+                if !horizontal.contains(&y) {
+                    put(buffer, x, y, glyph, style);
+                }
+            }
+        }
+
+        for (i, cell) in self.game.cells().enumerate() {
+            let rect = g.cell(i);
+            let bg = match cell.highlight {
+                Highlight::Selected => p.active,
+                _ if cell.conflict => p.error_bg,
+                _ if cell.focus => p.logic_bg,
+                Highlight::Match => p.same,
+                Highlight::Peer => p.tint,
+                Highlight::Normal if cell.region => p.tint,
+                Highlight::Normal => p.board,
+            };
+            let style = p.ink().bg(bg);
+            buffer.set_style(rect, style);
+            let x = rect.x + (rect.width - 1) / 2;
+            let y = rect.y + rect.height / 2;
+            if cell.value != 0 {
+                let digit = if cell.conflict {
+                    style.fg(p.alert)
+                } else if cell.given {
+                    style
+                } else {
+                    style.fg(p.accent)
+                };
+                put(
+                    buffer,
+                    x,
+                    y,
+                    &cell.value.to_string(),
+                    digit.add_modifier(Modifier::BOLD),
+                );
+            } else if cell.notes != 0 && rect.height == 3 {
+                for digit in 1..=9 {
+                    if cell.notes & (1 << digit) != 0 {
+                        let shift = (rect.width - 3) / 2 + (digit - 1) % 3;
+                        put(
+                            buffer,
+                            rect.x + shift,
+                            rect.y + (digit - 1) / 3,
+                            &digit.to_string(),
+                            style.fg(p.muted),
+                        );
                     }
+                }
+            } else if cell.notes != 0 {
+                let notes: String = (1..=9)
+                    .filter(|d| cell.notes & (1 << d) != 0)
+                    .map(|d| char::from(b'0' + d))
+                    .collect();
+                let columns = (rect.width - 1) as usize;
+                let capacity = columns * rect.height as usize;
+                if notes.len() <= capacity {
+                    for (dy, part) in notes.as_bytes().chunks(columns).enumerate() {
+                        put(
+                            buffer,
+                            rect.x,
+                            rect.y + dy as u16,
+                            std::str::from_utf8(part).expect("digits"),
+                            style.fg(p.muted),
+                        );
+                    }
+                } else {
+                    put(
+                        buffer,
+                        rect.x,
+                        rect.y,
+                        &format!("{}·", notes.len()),
+                        style.fg(p.muted),
+                    );
+                }
+            } else if cell.highlight == Highlight::Selected {
+                put(buffer, x, y, "·", style.fg(p.accent));
+            }
+        }
+    }
+
+    fn draw_aside(&self, g: Geometry, buffer: &mut Buffer) {
+        let p = self.palette;
+        let x = g.aside.x;
+        let y = g.aside.y;
+        let title = if self.game.won() {
+            "PUZZLE SOLVED"
+        } else {
+            "SESSION"
+        };
+        put(buffer, x, y, title, p.accent());
+        let filled = self.game.filled();
+        put(
+            buffer,
+            x,
+            y + 1,
+            &format!("{filled} of 81 cells filled"),
+            p.ink(),
+        );
+        let bars = filled * 24 / 81;
+        put(buffer, x, y + 2, &"━".repeat(24), p.muted().fg(p.line));
+        put(buffer, x, y + 2, &"━".repeat(bars), p.accent());
+        put(
+            buffer,
+            x,
+            y + 4,
+            &format!("Seed {}", self.game.seed()),
+            p.muted(),
+        );
+        let analysis = self.game.analysis();
+        let grade = if analysis.solved {
+            analysis.grade.name()
+        } else {
+            "stalled"
+        };
+        put(buffer, x, y + 5, &format!("Logic  {grade}"), p.muted());
+        put(
+            buffer,
+            x,
+            y + 7,
+            if self.game.pencil {
+                " DIGITS     [ NOTES ]"
+            } else {
+                "[ DIGITS ]    NOTES"
+            },
+            p.accent(),
+        );
+        for value in 1..=9 {
+            let cell = g.keypad(value);
+            put(
+                buffer,
+                cell.x,
+                cell.y,
+                &format!("   {value}    "),
+                p.ink().bg(p.board),
+            );
+        }
+        put(
+            buffer,
+            x,
+            y + 16,
+            &format!("{} hints used", self.game.hints),
+            p.muted(),
+        );
+        paragraph(
+            buffer,
+            Rect::new(x, y + 18, g.aside.width, g.aside.height.saturating_sub(18)),
+            &self.game.status,
+            p.ink(),
+        );
+    }
+
+    fn draw_panel(&self, g: Geometry, buffer: &mut Buffer) {
+        let p = self.palette;
+        let area = if g.aside.width > 0 { g.aside } else { g.board };
+        let (title, text) = if self.panel == Panel::Help {
+            (" CONTROLS ", "Arrows / hjkl  Move\n1–9  Enter digit or note\nP / Space  Switch mode\nA  Fill candidates\nU / Y  Undo / redo\nX / Delete  Erase\nI  Apply logical hint\nS  Rankings\nN / R  New / replay\nRight click  Switch mode\nEsc  Close    Q  Quit".to_owned())
+        } else if self.panel == Panel::Hint {
+            (
+                " LOGICAL HINT ",
+                format!("{}\n\nEsc  Close", self.game.status),
+            )
+        } else {
+            let scope = self.game.config.scope();
+            let entries: Vec<_> = self
+                .scores
+                .ranked(self.game.difficulty(), &scope)
+                .enumerate()
+                .map(|(i, item)| {
+                    format!(
+                        "{:>2}. {}   H{} E{}",
+                        i + 1,
+                        format_time(Duration::from_millis(item.milliseconds)),
+                        item.hints,
+                        item.mistakes
+                    )
                 })
                 .collect();
-            center(&text, width as usize)
-        } else {
-            center("·", width as usize)
-        }
-    }
-
-    fn draw_box_lines(&self, stdout: &mut Stdout) -> std::io::Result<()> {
-        let geometry = self.geometry;
-        for separator in [3, 6] {
-            let x = geometry.x + separator * geometry.cell_width;
-            for y in geometry.y..geometry.y + 9 * geometry.cell_height {
-                queue!(
-                    stdout,
-                    MoveTo(x.saturating_sub(1), y),
-                    SetForegroundColor(Color::DarkGrey),
-                    Print("│")
-                )?;
-            }
-            let y = geometry.y + separator * geometry.cell_height;
-            queue!(
-                stdout,
-                MoveTo(geometry.x, y.saturating_sub(1)),
-                SetForegroundColor(Color::DarkGrey),
-                Print("─".repeat((9 * geometry.cell_width) as usize))
-            )?;
-        }
-        Ok(())
-    }
-
-    fn draw_footer(&self, stdout: &mut Stdout, width: u16, height: u16) -> std::io::Result<()> {
-        let text = " arrows/hjkl move  1-9 write  P pencil  A notes  X erase  U undo  I hint  S scores  ? help  N new  Q quit ";
-        queue!(
-            stdout,
-            MoveTo(0, height.saturating_sub(1)),
-            SetForegroundColor(Color::DarkGrey),
-            Print(center(text, width as usize)),
-            ResetColor
-        )
-    }
-
-    fn draw_help(&self, stdout: &mut Stdout, width: u16, height: u16) -> std::io::Result<()> {
-        let lines = vec![
-            " SUDOKU HELP ".into(),
-            "Fill every row, column, and 3x3 box with digits 1 through 9.".into(),
-            "P toggles pencil marks; A calculates legal notes for every empty cell.".into(),
-            "U undoes a value or note; I reveals the selected cell as a hint.".into(),
-            "Wrong values stay visible in red so you remain in control.".into(),
-            "Esc or ? closes help.".into(),
-        ];
-        overlay(stdout, width, height, &lines, Color::Cyan)
-    }
-
-    fn draw_scores(&self, stdout: &mut Stdout, width: u16, height: u16) -> std::io::Result<()> {
-        let entries = self.scores.for_difficulty(self.game.difficulty);
-        let mut lines = vec![format!(
-            " {} BEST SOLVES ",
-            self.game.difficulty.name().to_uppercase()
-        )];
-        if entries.is_empty() {
-            lines.push("No completed puzzle yet.".into());
-        } else {
-            lines.extend(entries.iter().enumerate().map(|(index, score)| {
-                format!(
-                    "{:>2}. {}  mistakes {}  hints {}  {}",
-                    index + 1,
-                    format_time(Duration::from_millis(score.milliseconds as u64)),
-                    score.mistakes,
-                    score.hints,
-                    score.date
-                )
-            }));
-        }
-        lines.push("Esc or S closes scores.".into());
-        overlay(stdout, width, height, &lines, Color::Yellow)
-    }
-
-    fn draw_win(&self, stdout: &mut Stdout, width: u16, height: u16) -> std::io::Result<()> {
-        let lines = vec![
-            " PUZZLE SOLVED ".into(),
-            format!(
-                "{} · {} mistakes · {} hints",
-                format_time(self.game.elapsed()),
-                self.game.mistakes,
-                self.game.hints
-            ),
-            "N new puzzle   R replay   S scores   Q quit".into(),
-        ];
-        overlay(stdout, width, height, &lines, Color::Green)
-    }
-
-    fn mouse_cell(&self, column: u16, row: u16) -> Option<usize> {
-        let geometry = self.geometry;
-        if column < geometry.x || row < geometry.y {
-            return None;
-        }
-        let x = (column - geometry.x) / geometry.cell_width;
-        let y = (row - geometry.y) / geometry.cell_height;
-        (x < 9 && y < 9).then_some(y as usize * 9 + x as usize)
-    }
-}
-
-fn geometry(width: u16, height: u16) -> Geometry {
-    let available_height = height.saturating_sub(3);
-    let cell_width = (width / 9).clamp(3, 9);
-    let cell_height = (available_height / 9).clamp(1, 3);
-    Geometry {
-        cell_width,
-        cell_height,
-        x: width.saturating_sub(cell_width * 9) / 2,
-        y: 1 + available_height.saturating_sub(cell_height * 9) / 2,
-    }
-}
-
-fn overlay(
-    stdout: &mut Stdout,
-    width: u16,
-    height: u16,
-    lines: &[String],
-    color: Color,
-) -> std::io::Result<()> {
-    let box_width = lines
-        .iter()
-        .map(|line| line.chars().count())
-        .max()
-        .unwrap_or(20)
-        .min(width.saturating_sub(4) as usize)
-        + 4;
-    let box_height = lines.len() as u16 + 2;
-    let x = width.saturating_sub(box_width as u16) / 2;
-    let y = height.saturating_sub(box_height) / 2;
-    for row in 0..box_height {
-        queue!(
-            stdout,
-            MoveTo(x, y + row),
-            SetBackgroundColor(Color::Black),
-            Print(" ".repeat(box_width))
-        )?;
-    }
-    for (index, line) in lines.iter().enumerate() {
-        queue!(
-            stdout,
-            MoveTo(x, y + index as u16 + 1),
-            SetForegroundColor(color),
-            SetBackgroundColor(Color::Black),
-            SetAttribute(if index == 0 {
-                Attribute::Bold
+            let summary = if entries.is_empty() {
+                "No recorded solves".into()
             } else {
-                Attribute::Reset
-            }),
-            Print(center(&truncate(line, box_width - 2), box_width)),
-            ResetColor,
-            SetAttribute(Attribute::Reset)
-        )?;
+                entries.join("\n")
+            };
+            (
+                " RANKINGS ",
+                format!(
+                    "{} · {}\n\n{}\n\nEsc  Close",
+                    self.game.config.label(),
+                    self.game.difficulty().name(),
+                    summary
+                ),
+            )
+        };
+        buffer.set_style(area, p.ink().bg(p.board));
+        Paragraph::new(text)
+            .style(p.ink().bg(p.board))
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(p.muted())
+                    .title(Line::styled(title, p.accent())),
+            )
+            .render(area, buffer);
     }
-    Ok(())
 }
 
-fn center(text: &str, width: usize) -> String {
-    let text = truncate(text, width);
-    let length = text.chars().count();
-    let left = width.saturating_sub(length) / 2;
-    format!(
-        "{}{}{}",
-        " ".repeat(left),
-        text,
-        " ".repeat(width - left - length)
-    )
+fn put(buffer: &mut Buffer, x: u16, y: u16, text: &str, style: Style) {
+    if x < buffer.area.right() && y < buffer.area.bottom() {
+        buffer.set_stringn(x, y, text, (buffer.area.right() - x) as usize, style);
+    }
 }
 
-fn truncate(text: &str, width: usize) -> String {
-    text.chars().take(width).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn standard_terminal_uses_full_pencil_grid() {
-        let geometry = geometry(120, 34);
-        assert_eq!(geometry.cell_height, 3);
-        assert!(geometry.cell_width >= 7);
-    }
-
-    #[test]
-    fn compact_terminal_still_fits_all_cells() {
-        let geometry = geometry(30, 12);
-        assert_eq!(geometry.cell_width, 3);
-        assert_eq!(geometry.cell_height, 1);
-    }
+fn paragraph(buffer: &mut Buffer, area: Rect, text: &str, style: Style) {
+    Paragraph::new(text)
+        .style(style)
+        .wrap(Wrap { trim: true })
+        .render(area, buffer);
 }

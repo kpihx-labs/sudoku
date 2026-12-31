@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Share the Rust generator, logical solver, and game state between native and WebAssembly clients.
+- Add JSON variants, explanatory hints, full undo and redo, and configuration-scoped rankings.
+- Replace terminal frame clears with differential rendering and add a responsive browser client with local saves and themes.
+
 ## Prototype status - 2026-12-29
 
 - Isolated to prototype stage; uninstalled from this PC (trash-safe removal of `~/.cargo/bin/sudoku` and any config/data dirs).

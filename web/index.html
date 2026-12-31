@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3ed">
+  <title>Sudoku — Puzzle room</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Puzzle room</div>
+      <nav aria-label="Puzzle tools">
+        <button id="scores" class="quiet" type="button">Rankings</button>
+        <button id="settings" class="quiet" type="button">Settings <span aria-hidden="true">⚙</span></button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="introduction">
+      <div>
+        <p id="variant" class="eyebrow">Classic · 9 × 9</p>
+        <h1>Sudoku<span>.</span></h1>
+      </div>
+      <div class="puzzle-actions">
+        <label class="sr-only" for="level">Difficulty</label>
+        <select id="level" aria-label="Difficulty"></select>
+        <button id="new" type="button" class="primary">New puzzle <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section class="board-column" aria-label="Puzzle">
+        <div class="board-meta">
+          <div class="timer"><span class="clock-icon" aria-hidden="true"></span><time id="timer" aria-label="Elapsed time">00:00</time></div>
+          <div class="board-metrics"><span>Errors <b id="mistakes">0</b></span><span>Hints <b id="hints">0</b></span></div>
+        </div>
+        <div id="board" class="board" role="grid" aria-label="Sudoku grid" aria-busy="true"></div>
+        <div class="board-caption">
+          <span><i class="swatch given-swatch"></i> Given <i class="swatch entry-swatch"></i> Your entry</span>
+          <button type="button" id="seed-copy" class="quiet seed-copy" title="Copy seed">Seed <span id="seed"></span><span aria-hidden="true">⧉</span></button>
+        </div>
+      </section>
+
+      <aside class="controls" aria-label="Play controls">
+        <section class="entry-card">
+          <div class="entry-head">
+            <h2>Enter</h2>
+            <div class="mode-control" aria-label="Entry mode">
+              <button id="digits" aria-pressed="true" type="button">Digits</button>
+              <button id="notes" aria-pressed="false" type="button">Notes</button>
+            </div>
+          </div>
+          <div id="pad" class="keypad" aria-label="Number pad"></div>
+          <div class="tool-tray">
+            <button type="button" data-action="undo" aria-label="Undo"><span aria-hidden="true">↶</span>Undo</button>
+            <button type="button" data-action="redo" aria-label="Redo"><span aria-hidden="true">↷</span>Redo</button>
+            <button type="button" data-action="erase" aria-label="Erase"><span aria-hidden="true">⌫</span>Erase</button>
+          </div>
+          <div class="assist">
+            <button type="button" data-action="candidates"><span aria-hidden="true">⠿</span> Candidates</button>
+            <button type="button" data-action="hint"><span aria-hidden="true">✦</span> Logical hint</button>
+          </div>
+        </section>
+
+        <section class="session-card" aria-label="Session progress">
+          <div class="progress-label"><h2 id="session-title">Progress</h2><span id="progress-count">0 / 81</span></div>
+          <progress id="progress" max="81" value="0" aria-label="Filled cells"></progress>
+          <p id="grade"></p>
+          <p id="status" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <div class="support">
+          <button class="quiet" id="shortcuts" type="button"><kbd>?</kbd> Keyboard shortcuts</button>
+          <button class="quiet" id="replay" type="button">Replay seed</button>
+        </div>
+      </aside>
+    </div>
+    <p id="notice" role="status" hidden></p>
+  </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-heading"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="close" aria-label="Close settings">×</button></form></div>
+    <form id="customizer">
+      <div class="settings-options">
+        <label>Variant
+          <select id="preset">
+            <option value="classic">Classic</option><option value="diagonals">Diagonal</option>
+            <option value="hyper">Hyper</option><option value="anti_knight">Anti-knight</option>
+            <option value="anti_king">Anti-king</option><option value="non_consecutive">Non-consecutive</option>
+            <option value="custom">Custom JSON</option>
+          </select>
+        </label>
+        <label>Palette
+          <select id="palette"><option value="paper">Paper</option><option value="night">Night</option><option value="custom">Custom JSON</option></select>
+        </label>
+      </div>
+      <label for="rules-json">Rules JSON</label>
+      <textarea id="rules-json" spellcheck="false" rows="8"></textarea>
+      <label for="theme-json">Theme JSON</label>
+      <textarea id="theme-json" spellcheck="false" rows="4" placeholder="{}"></textarea>
+      <label for="seed-input">Seed <small>Leave blank for a random seed</small></label>
+      <input id="seed-input" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="Random">
+      <p class="form-error" id="config-error" role="alert" hidden></p>
+      <button class="primary" type="submit">Apply settings</button>
+    </form>
+  </dialog>
+
+  <dialog id="scores-dialog" aria-labelledby="scores-title">
+    <div class="dialog-heading"><h2 id="scores-title">Rankings</h2><form method="dialog"><button class="close" aria-label="Close rankings">×</button></form></div>
+    <p id="scores-scope"></p>
+    <div id="score-list"></div>
+  </dialog>
+
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="dialog-heading"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button class="close" aria-label="Close keyboard shortcuts">×</button></form></div>
+    <dl class="shortcut-list">
+      <dt>Move</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></dd>
+      <dt>Enter digit or note</dt><dd><kbd>1</kbd>–<kbd>9</kbd></dd>
+      <dt>Switch mode</dt><dd><kbd>P</kbd> or <kbd>Space</kbd></dd>
+      <dt>Fill candidates</dt><dd><kbd>A</kbd></dd>
+      <dt>Undo / redo</dt><dd><kbd>U</kbd> / <kbd>Y</kbd></dd>
+      <dt>Erase</dt><dd><kbd>Delete</kbd> or <kbd>X</kbd></dd>
+      <dt>Apply a logical hint</dt><dd><kbd>I</kbd></dd>
+    </dl>
+  </dialog>
+</body>
+</html>

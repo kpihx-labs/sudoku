@@ -1,15 +1,18 @@
-use crate::engine::Difficulty;
+use crate::{engine::Difficulty, rules::Config};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     pub difficulty: Difficulty,
     pub seed: Option<u64>,
+    pub config: Config,
+    pub light: bool,
 }
 
 pub enum Action {
     Play(Options),
     Generate(Options),
-    Solve(String),
+    Solve(String, Config),
+    Analyze(String, Config),
     Print(String),
 }
 
@@ -18,19 +21,15 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Action, String> {
     let mut command = "play".to_string();
     if matches!(
         args.peek().map(String::as_str),
-        Some("play" | "generate" | "solve")
+        Some("play" | "generate" | "solve" | "analyze")
     ) {
         command = args.next().expect("peeked argument");
     }
-    if command == "solve" {
-        return args
-            .next()
-            .map(Action::Solve)
-            .ok_or_else(|| "solve requires an 81-character puzzle".into());
-    }
-
     let mut difficulty = Difficulty::Medium;
     let mut seed = None;
+    let mut config = Config::default();
+    let mut light = false;
+    let mut board = None;
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "-h" | "--help" => return Ok(Action::Print(help())),
@@ -52,20 +51,42 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Action, String> {
                         .map_err(|_| "invalid seed")?,
                 );
             }
+            "--rules" => {
+                let file = args.next().ok_or("--rules requires a JSON file")?;
+                let json =
+                    std::fs::read_to_string(&file).map_err(|error| format!("{file}: {error}"))?;
+                config = Config::from_json(&json)?;
+            }
+            "--light" => light = true,
+            text if matches!(command.as_str(), "solve" | "analyze") && board.is_none() => {
+                board = Some(text.to_owned());
+            }
             unknown => return Err(format!("unknown option: {unknown}")),
         }
     }
-    let options = Options { difficulty, seed };
-    Ok(if command == "generate" {
-        Action::Generate(options)
-    } else {
-        Action::Play(options)
+    let options = Options {
+        difficulty,
+        seed,
+        config,
+        light,
+    };
+    Ok(match command.as_str() {
+        "generate" => Action::Generate(options),
+        "solve" => Action::Solve(
+            board.ok_or("solve requires an 81-character puzzle")?,
+            options.config,
+        ),
+        "analyze" => Action::Analyze(
+            board.ok_or("analyze requires an 81-character puzzle")?,
+            options.config,
+        ),
+        _ => Action::Play(options),
     })
 }
 
 pub fn help() -> String {
     format!(
-        "sudoku {}\nA responsive Sudoku game, generator, and solver.\n\nUSAGE:\n  sudoku [play] [OPTIONS]\n  sudoku generate [OPTIONS]\n  sudoku solve <81 CELLS>\n\nOPTIONS:\n  -d, --difficulty <LEVEL>  easy, medium, hard, or expert [default: medium]\n      --seed <NUMBER>        Reproducible puzzle seed\n  -h, --help                 Print help\n  -V, --version              Print version\n\nEXAMPLES:\n  sudoku --difficulty hard\n  sudoku generate --difficulty expert --seed 42\n  sudoku solve 530070000600195000098000060800060003400803001700020006060000280000419005000080079",
+        "sudoku {}\nA responsive Sudoku game, generator, and solver.\n\nUSAGE:\n  sudoku [play] [OPTIONS]\n  sudoku generate [OPTIONS]\n  sudoku solve <81 CELLS> [--rules FILE]\n  sudoku analyze <81 CELLS> [--rules FILE]\n\nOPTIONS:\n  -d, --difficulty <LEVEL>  easy, medium, hard, or expert [default: medium]\n      --seed <NUMBER>        Reproducible puzzle seed\n      --rules <FILE>         JSON rule overrides\n      --light                Light terminal palette\n  -h, --help                 Print help\n  -V, --version              Print version\n\nEXAMPLES:\n  sudoku --difficulty hard\n  sudoku generate --difficulty expert --seed 42\n  sudoku solve 530070000600195000098000060800060003400803001700020006060000280000419005000080079",
         env!("CARGO_PKG_VERSION")
     )
 }

@@ -1,0 +1,2 @@
+PTY: keyboard, mouse, notes, undo/redo, hints, resize, differential output, solve, scores, restoration
+Chromium: native/Wasm parity, keyboard, touch, candidates, conflicts, persistence, solve, custom rules, themes, rankings
