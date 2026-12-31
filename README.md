@@ -21,9 +21,9 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 make web
 ```
 
-Open the URL printed by `make web`. The launcher tries `PORT=8000` and falls back to a free port. Use Settings to enter a seed, choose a variant, edit the rule set, or switch between Brume and Obsidienne. The theme editor accepts six-digit hex colors for `canvas`, `surface`, `key`, `ink`, `muted`, `accent`, `button-text`, `hairline`, `grid`, `peer`, `match`, `selected`, `region`, `error`, `error-bg`, and `hint`.
+Open the URL printed by `make web`. The launcher binds to a free loopback port. Set `PORT` to prefer a stable browser origin. Use Settings to enter a seed, choose a variant, edit the rule set, or switch between Brume and Obsidienne. Imported settings support six-digit hex colors for `canvas`, `surface`, `key`, `ink`, `muted`, `accent`, `button-text`, `hairline`, `grid`, `peer`, `match`, `selected`, `region`, `error`, `error-bg`, and `hint`.
 
-`make web-build` produces the static assets under `web/pkg/`. Serve `web/` via HTTP or HTTPS. The browser needs no application server. `make install` installs the native binary after the quality gate succeeds.
+`make tui` starts the terminal game. `make web` builds the WASM assets under `web/pkg/` before serving the browser game.
 
 | Action | Controls |
 |---|---|

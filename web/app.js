@@ -1,3 +1,5 @@
+import { section, title, toggle, transfer } from "./settings.js";
+import { themeControl } from "./theme.js";
 import { configureControls } from "./controls.js";
 import init, { BrowserGame, default_rules, grade_names } from "./pkg/sudoku.js";
 
@@ -19,7 +21,9 @@ const variants = new Map([
 let game;
 let state;
 let busy = false;
-let theme = { base: "paper", colors: {} };
+let colors = {};
+let draftRules, draftColors;
+const shell = themeControl(byId("theme"), applyTheme);
 let storageProblem = false;
 const cells = [];
 
@@ -192,40 +196,57 @@ function titleCase(text) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-function validateTheme(base, text) {
-  const colors = JSON.parse(text || "{}");
-  if (!colors || typeof colors !== "object" || Array.isArray(colors)) throw Error("Theme JSON needs an object.");
-  for (const [key, value] of Object.entries(colors)) {
+function validateColors(candidate) {
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw Error("Invalid theme colors.");
+  for (const [key, value] of Object.entries(candidate)) {
     if (!themeFields.includes(key) || typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) {
-      throw Error(`Invalid theme color “${key}”. Use a supported key and a six-digit hex color.`);
+      throw Error(`Invalid theme color “${key}”.`);
     }
   }
-  return { base, colors };
+  return candidate;
 }
 
-function applyTheme(next) {
-  theme = next;
+function applyTheme() {
   const root = document.documentElement;
-  root.dataset.palette = theme.base;
-  const toggle = byId("theme");
-  toggle.firstElementChild.textContent = theme.base === "night" ? "☀" : "☾";
-  toggle.setAttribute("aria-label", theme.base === "night" ? "Use light theme" : "Use dark theme");
   for (const key of themeFields) root.style.removeProperty(`--${key}`);
-  for (const [key, value] of Object.entries(theme.colors)) root.style.setProperty(`--${key}`, value);
-  if (theme.colors.canvas) root.style.setProperty("--shell", theme.colors.canvas);
+  for (const [key, value] of Object.entries(colors)) root.style.setProperty(`--${key}`, value);
+  if (colors.canvas) root.style.setProperty("--shell", colors.canvas);
   else root.style.removeProperty("--shell");
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--canvas").trim();
 }
 
+function reportSettings(message) {
+  const warning = byId("config-error");
+  warning.hidden = !message;
+  warning.textContent = message;
+}
+
+function showRules(rules) {
+  draftRules = structuredClone(rules);
+  const fields = byId("rule-fields");
+  fields.replaceChildren();
+  toggle(fields, "God Mode", Boolean(draftRules.god_mode), value => { draftRules.god_mode = value; });
+  const advanced = section(fields, "Puzzle rules");
+  const descriptions = { rows: "Unique digits in rows", columns: "Unique digits in columns",
+    boxes: "Unique digits in boxes", check_solution: "Check entries against the solution",
+    symmetry: "Symmetric clues", prune_notes: "Remove invalid notes automatically" };
+  for (const [key, value] of Object.entries(draftRules)) {
+    if (key === "god_mode" || typeof value !== "boolean") continue;
+    toggle(advanced, descriptions[key] ?? title(key), value, next => {
+      draftRules[key] = next;
+      byId("preset").value = "custom";
+    });
+  }
+}
+
 function showSettings() {
-  const dialog = byId("settings-dialog");
   byId("preset").value = variants.get(state.variant) ?? "custom";
-  byId("palette").value = Object.keys(theme.colors).length ? "custom" : theme.base;
-  byId("rules-json").value = JSON.stringify(state.rules, null, 2);
-  byId("theme-json").value = JSON.stringify(theme.colors, null, 2);
+  byId("palette").value = shell.get();
+  draftColors = structuredClone(colors);
+  showRules(state.rules);
   byId("seed-input").value = "";
-  byId("config-error").hidden = true;
-  dialog.showModal();
+  reportSettings("");
+  byId("settings-dialog").showModal();
 }
 
 function showScores() {
@@ -307,43 +328,42 @@ function bind() {
     button.addEventListener("click", () => dispatch(button.dataset.action));
   }
   byId("preset").addEventListener("change", (event) => {
-    if (event.target.value === "custom") return;
+    const preset = event.target.value;
+    if (preset === "custom") return;
     const rules = JSON.parse(default_rules());
-    if (event.target.value !== "classic") rules[event.target.value] = true;
-    byId("rules-json").value = JSON.stringify(rules, null, 2);
+    if (preset !== "classic") rules[preset] = true;
+    showRules(rules);
   });
-  byId("rules-json").addEventListener("input", () => { byId("preset").value = "custom"; });
-  byId("theme").addEventListener("click", () => {
-    applyTheme({ base: theme.base === "night" ? "paper" : "night", colors: theme.colors });
-    write(themeKey, JSON.stringify(theme));
-  });
-  byId("palette").addEventListener("change", (event) => {
-    if (event.target.value !== "custom") byId("theme-json").value = "{}";
-  });
+  byId("palette").addEventListener("change", () => { draftColors = {}; });
+  transfer(byId("settings-transfer"), candidate => {
+    if (!byId("settings-dialog").open) return;
+    const structured = Object.hasOwn(candidate, "rules");
+    const rules = structured ? candidate.rules : candidate;
+    const nextColors = validateColors(structured ? candidate.colors ?? {} : draftColors);
+    const palette = structured ? candidate.theme ?? shell.get() : shell.get();
+    if (!["system", "dark", "light"].includes(palette)) throw Error("Unknown theme.");
+    const preview = new BrowserGame(level.value, "42", JSON.stringify(rules));
+    const validated = JSON.parse(preview.state()).rules;
+    preview.free();
+    draftColors = nextColors;
+    showRules(validated);
+    byId("preset").value = "custom";
+    byId("palette").value = palette;
+    reportSettings("");
+  }, () => ({rules: draftRules, theme: byId("palette").value, colors: draftColors}),
+  "sudoku-settings.json", reportSettings);
   byId("customizer").addEventListener("submit", (event) => {
     event.preventDefault();
-    const warning = byId("config-error");
-    const fail = (message) => { warning.hidden = false; warning.textContent = message; };
-    const close = () => byId("settings-dialog").close();
-    warning.hidden = true;
-    try {
-      const rules = JSON.parse(byId("rules-json").value);
-      const palette = byId("palette").value;
-      const nextTheme = validateTheme(palette === "custom" ? theme.base : palette, byId("theme-json").value);
-      const updateTheme = () => {
-        applyTheme(nextTheme);
-        write(themeKey, JSON.stringify(nextTheme));
-        close();
-      };
-      const seed = byId("seed-input").value.trim();
-      if (!seed && JSON.stringify(rules) === JSON.stringify(state.rules)) {
-        updateTheme();
-      } else {
-        newGame(seed || randomSeed(), rules, fail, updateTheme);
-      }
-    } catch (error) {
-      fail(error.message);
-    }
+    reportSettings("");
+    const updateTheme = () => {
+      colors = draftColors;
+      write(themeKey, JSON.stringify({ colors }));
+      shell.set(byId("palette").value);
+      byId("settings-dialog").close();
+    };
+    const seed = byId("seed-input").value.trim();
+    if (!seed && JSON.stringify(draftRules) === JSON.stringify(state.rules)) updateTheme();
+    else newGame(seed || randomSeed(), draftRules, reportSettings, updateTheme);
   });
 
   window.addEventListener("keydown", (event) => {
@@ -373,9 +393,10 @@ try {
   makeGrid();
   try {
     const stored = JSON.parse(read(themeKey) ?? "null");
-    if (stored) applyTheme(validateTheme(stored.base === "night" ? "night" : "paper", JSON.stringify(stored.colors)));
+    if (stored) colors = validateColors(stored.colors);
+    applyTheme();
   } catch {
-    notice("The saved theme was invalid. Paper is active.");
+    notice("The saved theme colors were invalid.");
   }
   const params = new URLSearchParams(location.search);
   const seed = params.get("seed");

@@ -101,21 +101,19 @@
             <option value="classic">Classic</option><option value="diagonals">Diagonal</option>
             <option value="hyper">Hyper</option><option value="anti_knight">Anti-knight</option>
             <option value="anti_king">Anti-king</option><option value="non_consecutive">Non-consecutive</option>
-            <option value="custom">Custom JSON</option>
+            <option value="custom">Custom</option>
           </select>
         </label>
         <label>Palette
-          <select id="palette"><option value="paper">Brume</option><option value="night">Obsidienne</option><option value="custom">Custom JSON</option></select>
+          <select id="palette"><option value="system">System</option><option value="light">Brume</option><option value="dark">Obsidienne</option></select>
         </label>
       </div>
-      <label for="rules-json">Rules JSON</label>
-      <textarea id="rules-json" spellcheck="false" rows="8"></textarea>
-      <label for="theme-json">Theme JSON</label>
-      <textarea id="theme-json" spellcheck="false" rows="4" placeholder="{}"></textarea>
+      <div id="rule-fields" class="setting-fields"></div>
       <label for="seed-input">Seed <small>Leave blank for a random seed</small></label>
       <input id="seed-input" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="Random">
       <p class="form-error" id="config-error" role="alert" hidden></p>
       <button class="primary" type="submit">Apply settings</button>
+      <div id="settings-transfer"></div>
     </form>
   </dialog>
 
