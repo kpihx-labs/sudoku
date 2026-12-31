@@ -1,3 +1,4 @@
+PORT ?= 8000
 .PHONY: help check install push tag push-tags release web web-build
 
 VERSION := $(shell cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
@@ -9,7 +10,7 @@ help:
 	  'make check       Format, lint, test, release-build, and smoke-test' \
 	  'make install     Install the native sudoku binary through Cargo' \
 	  'make push        Push main to GitLab and GitHub' \
-	  'make web         Build and serve the browser game on port 8000' \
+	  'make web         Build and serve the browser game on loopback' \
 	  'make release     Check, push, tag, and push the current tag'
 
 check:
@@ -48,4 +49,4 @@ web-build:
 	wasm-bindgen --target web --no-typescript --out-dir web/pkg target/wasm32-unknown-unknown/release/sudoku.wasm
 
 web: web-build
-	python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+	exec python3 scripts/serve-web.py --port "$(PORT)" --directory web

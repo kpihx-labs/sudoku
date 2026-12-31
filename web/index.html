@@ -1,19 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="paper">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f3ed">
-  <title>Sudoku — Puzzle room</title>
-  <link rel="icon" href="data:,">
+  <title>Sudoku</title>
+  <link rel="icon" href="./mark.svg">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-inner">
-      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Puzzle room</div>
+      <a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Sudoku</a>
       <nav aria-label="Puzzle tools">
+        <button id="theme" class="quiet" type="button" aria-label="Toggle theme"><span aria-hidden="true">☾</span></button>
+        <button id="input-settings" type="button" class="quiet">Controls</button>
         <button id="scores" class="quiet" type="button">Rankings</button>
         <button id="settings" class="quiet" type="button">Settings <span aria-hidden="true">⚙</span></button>
       </nav>
@@ -64,6 +66,7 @@
           <div class="assist">
             <button type="button" data-action="candidates"><span aria-hidden="true">⠿</span> Candidates</button>
             <button type="button" data-action="hint"><span aria-hidden="true">✦</span> Logical hint</button>
+            <button type="button" data-action="reveal_solution" hidden>Reveal solution</button>
           </div>
         </section>
 
@@ -81,7 +84,13 @@
       </aside>
     </div>
     <p id="notice" role="status" hidden></p>
-  </main>
+    <div id="touch-controls" class="touch-controls" role="group" aria-label="Touch controls">
+        <button type="button" data-direction="up">↑</button>
+        <button type="button" data-direction="left">←</button>
+        <button type="button" data-direction="down">↓</button>
+        <button type="button" data-direction="right">→</button>
+      </div>
+    </main>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-heading"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="close" aria-label="Close settings">×</button></form></div>
@@ -96,7 +105,7 @@
           </select>
         </label>
         <label>Palette
-          <select id="palette"><option value="paper">Paper</option><option value="night">Night</option><option value="custom">Custom JSON</option></select>
+          <select id="palette"><option value="paper">Brume</option><option value="night">Obsidienne</option><option value="custom">Custom JSON</option></select>
         </label>
       </div>
       <label for="rules-json">Rules JSON</label>

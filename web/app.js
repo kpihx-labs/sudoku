@@ -1,3 +1,4 @@
+import { configureControls } from "./controls.js";
 import init, { BrowserGame, default_rules, grade_names } from "./pkg/sudoku.js";
 
 const byId = (id) => document.getElementById(id);
@@ -22,6 +23,23 @@ let theme = { base: "paper", colors: {} };
 let storageProblem = false;
 const cells = [];
 
+const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+function dispatchControl(action) {
+  if (!state || document.querySelector("dialog[open]") || !action) return;
+  if (directions[action]) dispatch("move", directions[action], true);
+  else if (/^digit_[1-9]$/.test(action)) dispatch("digit", Number(action.at(-1)), true);
+  else if (action === "shortcuts") byId("shortcuts-dialog").showModal();
+  else dispatch(action);
+}
+const controlAction = configureControls({
+  launcher: byId("input-settings"), touch: byId("touch-controls"), dispatch: dispatchControl,
+  defaults: {
+    up: ["ArrowUp"], down: ["ArrowDown"], left: ["ArrowLeft"], right: ["ArrowRight"],
+    ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`digit_${i+1}`, [String(i+1)]])),
+    toggle_notes: ["p", " "], candidates: ["a"], hint: ["i"], undo: ["u"],
+    redo: ["y"], reveal_solution: ["g"], erase: ["x", "Backspace", "Delete"], shortcuts: ["?"],
+  },
+});
 function notice(message) {
   byId("notice").textContent = message;
   byId("notice").hidden = !message;
@@ -139,11 +157,13 @@ function draw(focus = false) {
     : `Logic solver stalled after ${state.analysis.steps} deductions`;
   byId("status").textContent = state.status;
   byId("status").hidden = !state.status;
+  document.querySelector('[data-action="reveal_solution"]').hidden = !state.rules.god_mode;
   for (const button of byId("pad").children) button.disabled = state.solved;
   for (const button of document.querySelectorAll("[data-action]")) {
     button.disabled = {
       undo: !state.canUndo, redo: !state.canRedo, erase: state.solved,
       candidates: state.solved, hint: state.solved || !state.rules.hints,
+      reveal_solution: state.solved,
     }[button.dataset.action];
   }
 }
@@ -187,8 +207,13 @@ function applyTheme(next) {
   theme = next;
   const root = document.documentElement;
   root.dataset.palette = theme.base;
+  const toggle = byId("theme");
+  toggle.firstElementChild.textContent = theme.base === "night" ? "☀" : "☾";
+  toggle.setAttribute("aria-label", theme.base === "night" ? "Use light theme" : "Use dark theme");
   for (const key of themeFields) root.style.removeProperty(`--${key}`);
   for (const [key, value] of Object.entries(theme.colors)) root.style.setProperty(`--${key}`, value);
+  if (theme.colors.canvas) root.style.setProperty("--shell", theme.colors.canvas);
+  else root.style.removeProperty("--shell");
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--canvas").trim();
 }
 
@@ -288,6 +313,10 @@ function bind() {
     byId("rules-json").value = JSON.stringify(rules, null, 2);
   });
   byId("rules-json").addEventListener("input", () => { byId("preset").value = "custom"; });
+  byId("theme").addEventListener("click", () => {
+    applyTheme({ base: theme.base === "night" ? "paper" : "night", colors: theme.colors });
+    write(themeKey, JSON.stringify(theme));
+  });
   byId("palette").addEventListener("change", (event) => {
     if (event.target.value !== "custom") byId("theme-json").value = "{}";
   });
@@ -328,20 +357,11 @@ function bind() {
       dispatch(key === "y" || event.shiftKey ? "redo" : "undo", undefined, true);
       return;
     }
-    const directions = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-    const action = { p: "toggle_notes", a: "candidates", i: "hint", u: "undo", y: "redo", x: "erase", backspace: "erase", delete: "erase" }[key];
-    if (directions[key]) {
+    if (key === " " && event.target.tagName === "BUTTON" && !board.contains(event.target)) return;
+    const action = controlAction(event);
+    if (action) {
       event.preventDefault();
-      dispatch("move", directions[key], true);
-    } else if (/^[1-9]$/.test(key)) {
-      event.preventDefault();
-      dispatch("digit", Number(key), true);
-    } else if (action || (key === " " && (event.target.tagName !== "BUTTON" || board.contains(event.target)))) {
-      event.preventDefault();
-      dispatch(action || "toggle_notes");
-    } else if (key === "?") {
-      event.preventDefault();
-      byId("shortcuts-dialog").showModal();
+      dispatchControl(action);
     }
   });
   window.addEventListener("pagehide", persist);

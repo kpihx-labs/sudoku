@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <style>:root{--logo-ink:#050c12;--logo-accent:#1d6f96}@media(prefers-color-scheme:dark){:root{--logo-ink:#ffffff;--logo-accent:#d4a15e}}</style>
+  <path d="M14 14h36v36H14zM26 14v36m12-36v36M14 26h36m-36 12h36" stroke="var(--logo-ink, currentColor)"/>
+  <circle cx="32" cy="32" r="3" fill="var(--logo-accent, #d4a15e)"/>
+</svg>

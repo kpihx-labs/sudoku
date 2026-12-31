@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub god_mode: bool,
     pub rows: bool,
     pub columns: bool,
     pub boxes: bool,
@@ -22,6 +24,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            god_mode: false,
             rows: true,
             columns: true,
             boxes: true,

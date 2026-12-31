@@ -27,6 +27,7 @@ enum Command {
     Undo,
     Redo,
     Hint,
+    RevealSolution,
     Replay,
 }
 
@@ -62,6 +63,7 @@ impl BrowserGame {
             Command::Undo => game.undo(),
             Command::Redo => game.redo(),
             Command::Hint => game.hint(),
+            Command::RevealSolution => game.reveal_solution(),
             Command::Replay => game.restart(),
         }
         Ok(())

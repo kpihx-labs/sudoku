@@ -240,6 +240,19 @@ impl Game {
         }
     }
 
+    pub fn reveal_solution(&mut self) {
+        if self.won() || !self.config.god_mode {
+            return;
+        }
+        self.remember();
+        self.position.values = self.puzzle.solution;
+        self.position.notes.fill(0);
+        self.position.eliminated.fill(0);
+        self.hints += 1;
+        self.status = "Practice solution revealed.".into();
+        self.check_win();
+    }
+
     pub fn hint(&mut self) {
         if self.won() {
             return;

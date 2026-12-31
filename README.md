@@ -21,7 +21,7 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 make web
 ```
 
-Open [localhost:8000](http://127.0.0.1:8000). Use Settings to enter a seed, choose a variant, edit the rule set, or switch between Paper and Night. The theme editor accepts six-digit hex colors for `canvas`, `surface`, `key`, `ink`, `muted`, `accent`, `button-text`, `hairline`, `grid`, `peer`, `match`, `selected`, `region`, `error`, `error-bg`, and `hint`.
+Open the URL printed by `make web`. The launcher tries `PORT=8000` and falls back to a free port. Use Settings to enter a seed, choose a variant, edit the rule set, or switch between Brume and Obsidienne. The theme editor accepts six-digit hex colors for `canvas`, `surface`, `key`, `ink`, `muted`, `accent`, `button-text`, `hairline`, `grid`, `peer`, `match`, `selected`, `region`, `error`, `error-bg`, and `hint`.
 
 `make web-build` produces the static assets under `web/pkg/`. Serve `web/` via HTTP or HTTPS. The browser needs no application server. `make install` installs the native binary after the quality gate succeeds.
 
@@ -62,6 +62,7 @@ All supported constraints and game assists have independent JSON switches. Omitt
 | `symmetry` | `true` | Remove clues in 180° pairs |
 | `check_solution` | `true` | Also flag any entry that differs from the unique solution. Constraint conflicts are always detectable |
 | `prune_notes` | `true` | Remove newly forbidden notes from peers when entering a correct digit |
+| `god_mode` | `false` | Enable the undoable practice solution in the browser or with `G` in the terminal |
 | `hints` | `true` | Enable explanatory logical hints |
 
 Rules can be combined. Generation reports an error for configurations that fail to produce a playable unique grid within its search budget. For a jigsaw layout, disable `boxes` and provide nine custom regions. The printed 3×3 lines are a visual guide and region tinting follows the active variant.
@@ -98,3 +99,8 @@ The proof script drives a real PTY and headless Chromium and saves [captures and
 ## License
 
 Business Source License 1.1. Personal, noncommercial, teaching, and academic production use is granted. The project converts to `AGPL-3.0-only` on 2030-11-05.
+
+The browser **Controls** dialog accepts a local JSON profile for keyboard
+shortcuts, gamepad buttons and signed axes, and touch direction buttons.
+Use `code:KeyW` for a physical key position or `w` for its character.
+The browser reports all attached keyboards as one input source.

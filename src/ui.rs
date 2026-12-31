@@ -288,6 +288,7 @@ impl App {
                     KeyCode::Char('a') => self.game.auto_notes(),
                     KeyCode::Char('u') => self.game.undo(),
                     KeyCode::Char('y') => self.game.redo(),
+                    KeyCode::Char('g') => self.game.reveal_solution(),
                     KeyCode::Char('i') => {
                         self.game.hint();
                         if self.geometry.is_some_and(|g| g.aside.width == 0) {
@@ -663,7 +664,7 @@ impl App {
         let p = self.palette;
         let area = if g.aside.width > 0 { g.aside } else { g.board };
         let (title, text) = if self.panel == Panel::Help {
-            (" CONTROLS ", "Arrows / hjkl  Move\n1–9  Enter digit or note\nP / Space  Switch mode\nA  Fill candidates\nU / Y  Undo / redo\nX / Delete  Erase\nI  Apply logical hint\nS  Rankings\nN / R  New / replay\nRight click  Switch mode\nEsc  Close    Q  Quit".to_owned())
+            (" CONTROLS ", "Arrows / hjkl  Move\n1–9  Enter digit or note\nP / Space  Switch mode\nA  Fill candidates\nU / Y  Undo / redo\nX / Delete  Erase\nI  Apply logical hint\nG  Reveal solution (practice)\nS  Rankings\nN / R  New / replay\nRight click  Switch mode\nEsc  Close    Q  Quit".to_owned())
         } else if self.panel == Panel::Hint {
             (
                 " LOGICAL HINT ",
