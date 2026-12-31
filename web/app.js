@@ -1,3 +1,4 @@
+import {showPiDialog} from "./pi-shell.js";
 import { section, title, toggle, transfer } from "./settings.js";
 import { themeControl } from "./theme.js";
 import { configureControls } from "./controls.js";
@@ -246,7 +247,7 @@ function showSettings() {
   showRules(state.rules);
   byId("seed-input").value = "";
   reportSettings("");
-  byId("settings-dialog").showModal();
+  void showPiDialog(byId("settings-dialog"), "shape:pencil");
 }
 
 function showScores() {
@@ -279,7 +280,7 @@ function showScores() {
   } catch (error) {
     list.textContent = error.message;
   }
-  byId("scores-dialog").showModal();
+  void showPiDialog(byId("scores-dialog"), "shape:grid");
 }
 
 async function newGame(seed, rules, onError, onDone = () => {}) {

@@ -6,15 +6,15 @@
 }
 :root {
   color-scheme: light;
-  --canvas: #d7e7f2;
-  --shell: linear-gradient(125deg, #f4f9fc, #e2eff7 40%, #cde1ee 74%, #bcd6e7);
-  --surface: #f1f8fc;
-  --key: #e2eff7;
-  --ink: #050c12;
-  --muted: #355064;
-  --accent: #1d6f96;
+  --canvas: var(--k-bg-root);
+  --shell: var(--k-bg-gradient);
+  --surface: var(--k-bg-surface);
+  --key: var(--k-bg-raised);
+  --ink: var(--k-text-primary);
+  --muted: var(--k-text-secondary);
+  --accent: var(--k-accent);
   --button-text: #fffdf8;
-  --hairline: #abc2d2;
+  --hairline: var(--k-border-strong);
   --grid: #526b65;
   --peer: #e8f0ea;
   --match: #cbe4d9;
@@ -31,15 +31,15 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #040405;
-  --shell: linear-gradient(128deg, #030304, #060607 42%, #0a0a0c 75%, #0e0e11);
-  --surface: #16161a;
-  --key: #212126;
-  --ink: #ffffff;
-  --muted: #dcdce4;
-  --accent: #d4a15e;
+  --canvas: var(--k-bg-root);
+  --shell: var(--k-bg-gradient);
+  --surface: var(--k-bg-surface);
+  --key: var(--k-bg-raised);
+  --ink: var(--k-text-primary);
+  --muted: var(--k-text-secondary);
+  --accent: var(--k-accent);
   --button-text: #040405;
-  --hairline: #434349;
+  --hairline: var(--k-border-strong);
   --grid: #76979d;
   --peer: #203a44;
   --match: #29545b;
@@ -62,7 +62,6 @@ button, select { transition: background-color 140ms, color 140ms, box-shadow 140
 button:disabled { cursor: default; opacity: .43; }
 button[aria-pressed="true"] { font-weight: 700; }
 [hidden] { display: none !important; }
-.masthead { border-bottom: 1px solid var(--hairline); }
 .masthead-inner {
   width: min(1120px, calc(100% - 72px));
   min-height: 67px;
@@ -72,16 +71,6 @@ button[aria-pressed="true"] { font-weight: 700; }
   justify-content: space-between;
 }
 .brand { color: var(--ink); text-decoration: none; display: inline-flex; gap: 11px; align-items: center; font-weight: 750; letter-spacing: -.025em; }
-.mark {
-  display: grid;
-  grid-template-columns: repeat(2, 7px);
-  gap: 3px;
-  padding: 6px;
-  background: var(--accent);
-  border-radius: 4px;
-}
-.mark i { width: 7px; height: 7px; border: 1px solid var(--button-text); border-radius: 4px; }
-.mark i:last-child { background: var(--button-text); }
 nav { display: flex; gap: 21px; }
 .quiet { background: transparent; padding: 4px 0; border: 0; color: var(--muted); font-weight: 650; }
 .quiet:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .25em; }

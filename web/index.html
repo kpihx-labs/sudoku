@@ -1,26 +1,41 @@
 <!doctype html>
-<html lang="en" data-palette="paper">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f3ed">
   <title>Sudoku</title>
-  <link rel="icon" href="./mark.svg">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <script src="pi-theme.js"></script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="primitives.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" id="pi-transition-style" href="pi-shell.css">
+  <script type="module" src="pi-shell.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <header class="masthead">
+  <canvas class="k-pi-canvas" aria-hidden="true" data-pi-default="shape:grid" data-pi-cycle="shape:grid,shape:pencil,shape:pi"></canvas>
+  <header class="k-header">
     <div class="masthead-inner">
-      <a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Sudoku</a>
+      <a class="brand k-brand" href="./"><img class="k-logo-mark" src="mark.svg" alt="" width="30" height="30"><span>Sudoku</span></a>
       <nav aria-label="Puzzle tools">
-        <button id="theme" class="quiet" type="button" aria-label="Toggle theme"><span aria-hidden="true">☾</span></button>
-        <button id="input-settings" type="button" class="quiet">Controls</button>
-        <button id="scores" class="quiet" type="button">Rankings</button>
-        <button id="settings" class="quiet" type="button">Settings <span aria-hidden="true">⚙</span></button>
+        <button id="theme" type="button" class="k-icon-btn" aria-label="Switch theme"></button>
+        <button type="button" class="k-icon-btn k-menu-toggle" aria-label="Menu" aria-expanded="false" aria-controls="k-drawer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <button id="input-settings" data-pi-nav type="button" class="quiet">Controls</button>
+        <button id="scores" data-pi-nav class="quiet" type="button">Rankings</button>
+        <button id="settings" data-pi-nav class="quiet" type="button">Settings <span aria-hidden="true">⚙</span></button>
       </nav>
     </div>
   </header>
+  <div class="k-drawer-backdrop" data-open="false" aria-hidden="true"></div>
+  <aside class="k-drawer" id="k-drawer" data-open="false" aria-label="Menu" inert>
+    <div class="k-drawer-head">
+      <a class="k-brand" href="./" aria-label="Home"><img class="k-logo-mark" src="mark.svg" alt="" width="30" height="30"></a>
+      <button class="k-icon-btn k-drawer-close" type="button" aria-label="Close menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <nav class="k-drawer-nav" aria-label="Menu"></nav>
+  </aside>
 
   <main>
     <div class="introduction">
